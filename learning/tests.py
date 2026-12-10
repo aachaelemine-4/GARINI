@@ -1,0 +1,68 @@
+﻿from datetime import timedelta
+from django.core.exceptions import PermissionDenied
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Notice, Reward, Settings, Task, User
+from .services import change_status
+
+
+class FamilyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.parent=User.objects.create_user("parent")
+        cls.other=User.objects.create_user("other")
+        cls.child=User.objects.create_user("child",role="CHILD",parent=cls.parent)
+        cls.task=Task.objects.create(created_by=cls.parent,child=cls.child,title="Lecture")
+        Settings.objects.create(child=cls.child,game_tasks_required=1)
+
+    def test_other_parent_cannot_read_task(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(reverse("task",args=[self.task.pk])).status_code,404)
+        self.assertEqual(self.client.get(reverse("settings",args=[self.child.pk])).status_code,404)
+
+    def test_other_parent_cannot_assign(self):
+        self.client.force_login(self.other)
+        self.client.post(reverse("task_new"),{"child":self.child.pk,"title":"x","description":"y","completion_mode":"MANUAL"})
+        self.assertEqual(Task.objects.count(),1)
+
+    def test_child_cannot_approve_or_choose_status(self):
+        with self.assertRaises(PermissionDenied):
+            change_status(self.child,self.task.pk,"approve")
+        change_status(self.child,self.task.pk,"start")
+        change_status(self.child,self.task.pk,"submit")
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status,"WAITING_PARENT")
+        self.assertFalse(Reward.objects.exists())
+
+    def test_reward_and_notices_are_single_use(self):
+        change_status(self.child,self.task.pk,"start")
+        change_status(self.child,self.task.pk,"submit")
+        change_status(self.parent,self.task.pk,"approve")
+        with self.assertRaises(PermissionDenied):
+            change_status(self.parent,self.task.pk,"approve")
+        self.assertEqual(Notice.objects.count(),2)
+        reward=Reward.objects.get()
+        self.client.force_login(self.child)
+        self.assertEqual(self.client.post(reverse("play",args=[reward.pk])).status_code,302)
+        self.assertEqual(self.client.post(reverse("play",args=[reward.pk])).status_code,404)
+
+    def test_expired_reward_blocked(self):
+        reward=Reward.objects.create(child=self.child,duration_seconds=60,expires_at=timezone.now()-timedelta(seconds=1))
+        self.client.force_login(self.child)
+        self.assertEqual(self.client.post(reverse("play",args=[reward.pk])).status_code,404)
+
+    def test_child_account_is_bound_to_logged_in_parent(self):
+        self.client.force_login(self.parent)
+        self.client.post(reverse("child_new"),{"username":"second","password1":"Planet-9275-orbit","password2":"Planet-9275-orbit","role":"PARENT","parent":self.other.pk})
+        child=User.objects.get(username="second")
+        self.assertEqual((child.role,child.parent),("CHILD",self.parent))
+        self.assertTrue(child.check_password("Planet-9275-orbit"))
+
+    def test_recitation_rejects_disguised_file(self):
+        self.client.force_login(self.child)
+        response=self.client.post(reverse("record",args=[self.task.pk]),{"audio":SimpleUploadedFile("fake.webm",b"<script>")})
+        self.assertEqual(response.status_code,302)
+        self.assertFalse(self.task.attempts.exists())
