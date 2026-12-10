@@ -80,3 +80,35 @@ class FamilyTests(TestCase):
         self.client.post(url,{"signal":"visible"})
         self.client.post(url,{"signal":"visible"})
         self.assertEqual(Notice.objects.count(),1)
+
+    def test_limited_login_attempts(self):
+        from django.core.cache import cache
+        cache.clear()
+        try:
+            for _ in range(10):
+                response=self.client.post(reverse("child_login"),{"username":"missing"})
+            self.assertEqual(response.status_code,200)
+            response=self.client.post(reverse("child_login"),{"username":"missing"})
+            self.assertEqual(response.status_code,429)
+        finally:
+            cache.clear()
+
+    def test_private_audio_round_trip(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp, self.settings(MEDIA_ROOT=temp):
+            self.client.force_login(self.child)
+            import io, wave
+            recording=io.BytesIO()
+            with wave.open(recording,"wb") as stream:
+                stream.setparams((1,2,8000,0,"NONE","not compressed"))
+                stream.writeframes(b"\x00\x00"*800)
+            audio=recording.getvalue()
+            self.client.post(reverse("record",args=[self.task.pk]),{"audio":SimpleUploadedFile("test.wav",audio,content_type="audio/wav")})
+            attempt=self.task.attempts.get()
+            url=reverse("audio",args=[attempt.pk])
+            self.client.force_login(self.other)
+            self.assertEqual(self.client.get(url).status_code,404)
+            self.client.force_login(self.parent)
+            response=self.client.get(url)
+            self.assertEqual(b"".join(response.streaming_content),audio)
+            self.assertEqual(response["Cache-Control"],"private, no-store")

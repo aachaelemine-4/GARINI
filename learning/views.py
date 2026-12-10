@@ -1,4 +1,4 @@
-﻿from datetime import timedelta
+from datetime import timedelta
 from functools import wraps
 from pathlib import Path
 from uuid import uuid4
@@ -17,6 +17,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import AccountForm, PreferencesForm, TaskForm, validate_upload
+from .limits import actor_id, login_name, remote_address, throttle
 from .models import Asset, Attempt, Notice, Reward, Settings, Task
 from .services import change_status
 
@@ -37,6 +38,8 @@ def home(request):
     return render(request,"home.html")
 
 
+@throttle("login-ip",120,60,remote_address)
+@throttle("login-name",10,120,login_name)
 def signin(request,role):
     form = AuthenticationForm(request,data=request.POST if request.method=="POST" else None)
     if request.method=="POST" and form.is_valid():
@@ -54,6 +57,7 @@ def signout(request):
     return redirect("home")
 
 
+@throttle("account-ip",30,300,remote_address)
 def account(request,child=False):
     if child and (not request.user.is_authenticated or request.user.role!="PARENT"):
         raise PermissionDenied
@@ -119,6 +123,7 @@ def private_name(upload):
 
 
 @gated("PARENT")
+@throttle("task-upload",40,300,actor_id)
 def edit_task(request,pk=None):
     instance=get_object_or_404(scope(request.user),pk=pk) if pk else None
     form=TaskForm(request.user, request.POST if request.method=="POST" else None,request.FILES,instance=instance)
@@ -166,6 +171,7 @@ def archive(request,pk):
 
 @gated("CHILD")
 @require_POST
+@throttle("audio-upload",20,300,actor_id)
 def record(request,pk):
     task=get_object_or_404(scope(request.user),pk=pk)
     upload=request.FILES.get("audio")
