@@ -11,10 +11,17 @@ class PrivateStorage(Storage):
     def _request(self, method, name, **kwargs):
         endpoint = os.environ["SUPABASE_URL"].rstrip("/")
         bucket = quote(os.environ["SUPABASE_STORAGE_BUCKET"], safe="")
-        key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-        headers = {"apikey": key, "Authorization": "Bearer " + key}
+        token = os.getenv("GARINI_STORAGE_TOKEN")
+        if token:
+            headers = {"Authorization": "Bearer " + os.environ["SUPABASE_ANON_KEY"],
+                       "x-garini-storage-token": token}
+            url = f"{endpoint}/functions/v1/garini-private-storage/{quote(name, safe='')}"
+        else:
+            key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+            headers = {"apikey": key, "Authorization": "Bearer " + key}
+            url = f"{endpoint}/storage/v1/object/{bucket}/{quote(name, safe='')}"
         headers.update(kwargs.pop("headers", {}))
-        response = requests.request(method, f"{endpoint}/storage/v1/object/{bucket}/{quote(name)}",
+        response = requests.request(method, url,
                                     headers=headers, timeout=15, **kwargs)
         if not response.ok:
             raise OSError("Stockage privé indisponible.")
