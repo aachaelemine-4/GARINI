@@ -112,3 +112,39 @@ class FamilyTests(TestCase):
             response=self.client.get(url)
             self.assertEqual(b"".join(response.streaming_content),audio)
             self.assertEqual(response["Cache-Control"],"private, no-store")
+
+    def test_sibling_and_parent_routes_are_isolated(self):
+        sibling=User.objects.create_user("sibling",role="CHILD",parent=self.parent)
+        self.client.force_login(sibling)
+        self.assertEqual(self.client.get(reverse("task",args=[self.task.pk])).status_code,404)
+        self.assertEqual(self.client.post(reverse("transition",args=[self.task.pk]),{"action":"start"}).status_code,404)
+        self.assertEqual(self.client.get(reverse("task_new")).status_code,403)
+        self.assertEqual(self.client.get(reverse("child_new")).status_code,403)
+
+    def test_forms_require_csrf(self):
+        from django.test import Client
+        browser=Client(enforce_csrf_checks=True)
+        browser.force_login(self.child)
+        url=reverse("transition",args=[self.task.pk])
+        self.assertEqual(browser.post(url,{"action":"start"}).status_code,403)
+        browser.get(reverse("task",args=[self.task.pk]))
+        self.assertEqual(browser.post(url,{"action":"start","csrfmiddlewaretoken":browser.cookies["csrftoken"].value}).status_code,302)
+
+    def test_local_parent_and_child_journey(self):
+        from django.test import Client
+        parent,child=Client(),Client()
+        response=parent.post(reverse("signup"),{"username":"familydemo","password1":"Spring-9275-orbit","password2":"Spring-9275-orbit"},follow=True)
+        self.assertContains(response,"familydemo")
+        response=parent.post(reverse("child_new"),{"username":"familykid","password1":"River-9275-orbit","password2":"River-9275-orbit"},follow=True)
+        self.assertContains(response,"familykid")
+        kid=User.objects.get(username="familykid")
+        response=parent.post(reverse("task_new"),{"child":kid.pk,"title":"Récite en arabe","description":"اقرأ","completion_mode":"PARENT"},follow=True)
+        self.assertContains(response,"اقرأ")
+        task=kid.tasks.get()
+        response=child.post(reverse("child_login"),{"username":"familykid","password":"River-9275-orbit"},follow=True)
+        self.assertContains(response,task.title)
+        url=reverse("transition",args=[task.pk])
+        self.assertEqual(child.post(url,{"action":"start"}).status_code,302)
+        self.assertEqual(child.post(url,{"action":"submit"}).status_code,302)
+        self.assertEqual(parent.post(url,{"action":"approve"}).status_code,302)
+        self.assertContains(parent.get(reverse("dashboard")),"Terminée")
