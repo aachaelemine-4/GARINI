@@ -1,6 +1,6 @@
-{% extends 'base.html' %}{% block content %}
+{% extends 'base.html' %}{% load static %}{% block content %}
 <div class="wrap desk"><p class="eyebrow"><i></i> Espace {% if user.role == 'PARENT' %}parent{% else %}enfant{% endif %}</p>
-<h1>Bonjour, <em>{{ user.first_name|default:user.username }}.</em></h1>
+{% if user.role == 'CHILD' %}<img class="bird" src="{% static 'garini/songbird.svg' %}" alt="">{% endif %}<h1>Bonjour, <em>{{ user.first_name|default:user.username }}.</em></h1>
 {% if user.role == 'PARENT' %}<div class="actions"><a class="btn" href="{% url 'task_new' %}">Créer une tâche +</a><a href="{% url 'child_new' %}">Ajouter un enfant</a></div>
 <section><h2>Les enfants</h2>{% for child in children %}<div class="row"><strong>{{ child.first_name|default:child.username }}</strong><a href="{% url 'settings' child.pk %}">Paramètres de {{ child.username }}</a><a href="{% url 'reset_child' child.pk %}">Changer son mot de passe</a></div>{% empty %}<p class="empty">Ajoutez le profil de votre enfant pour lui préparer sa première leçon.</p>{% endfor %}</section>
 {% else %}<p>Retrouve ici tes leçons et tes pauses de jeu.</p>{% endif %}
