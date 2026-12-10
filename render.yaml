@@ -1,6 +1,9 @@
 services:
   - type: web
     name: garini
+    repo: https://github.com/aachaelemine-4/GARINI
+    branch: main
+    autoDeployTrigger: 'off'
     region: frankfurt
     runtime: python
     plan: free
