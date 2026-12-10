@@ -50,3 +50,9 @@ def validate_upload(upload,audio_only=False):
         if matched and upload.name.lower().endswith(extensions) and (not audio_only or mime.startswith("audio/")):
             return mime
     raise forms.ValidationError("Le format du fichier est incompatible.")
+
+class ChildProfileForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ("first_name",)
+        labels = {"first_name":"Prénom ou surnom"}

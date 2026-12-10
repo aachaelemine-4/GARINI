@@ -88,6 +88,7 @@ def dashboard(request):
         tasks=tasks.filter(child=get_object_or_404(user.children,pk=request.GET["child"]))
     now=timezone.now()
     context={"children":user.children.all(),"done_count":tasks.filter(status="COMPLETED").count(),"late_count":tasks.filter(due_at__lt=now).exclude(status="COMPLETED").count(),"todo_count":tasks.exclude(status="COMPLETED").count(),"notices":user.notices.order_by("-created_at")[:20],"rewards":Reward.objects.filter(child=user,started_at=None,expires_at__gt=now)}
+    context["recent_attempts"] = Attempt.objects.filter(task__in=tasks).select_related("task","task__child").order_by("-created_at")[:5]
     if request.GET.get("q"):
         tasks=tasks.filter(title__icontains=request.GET["q"][:140])
     if request.GET.get("status"):
@@ -147,7 +148,10 @@ def edit_task(request,pk=None):
 
 @login_required
 def detail(request,pk):
-    return render(request,"task.html",{"task":get_object_or_404(scope(request.user),pk=pk)})
+    from django.core.paginator import Paginator
+    task = get_object_or_404(scope(request.user),pk=pk)
+    attempts = Paginator(task.attempts.order_by("-number"),10).get_page(request.GET.get("attempt_page"))
+    return render(request,"task.html",{"task":task,"attempts":attempts})
 
 
 @login_required
@@ -245,3 +249,13 @@ def activity(request,pk):
         state.hidden_at=None
         state.save(update_fields=["hidden_at"])
     return JsonResponse({"ok":True})
+
+@gated("PARENT")
+def edit_child(request,pk):
+    from .forms import ChildProfileForm
+    child=get_object_or_404(request.user.children,pk=pk)
+    form=ChildProfileForm(request.POST if request.method=="POST" else None,instance=child)
+    if request.method=="POST" and form.is_valid():
+        form.save()
+        return redirect("dashboard")
+    return render(request,"form.html",{"title":"Modifier le profil de "+child.username,"form":form})

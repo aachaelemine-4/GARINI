@@ -24,3 +24,5 @@ urlpatterns=[
 ]
 
 urlpatterns.append(path("missions/<int:pk>/activite/",v.activity,name="activity"))
+
+urlpatterns.append(path("enfants/<int:pk>/modifier/",v.edit_child,name="child_edit"))
