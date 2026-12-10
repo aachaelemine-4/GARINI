@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<section class="wrap sheet"><p class="eyebrow"><i></i> Mon carnet</p><h1>{{ title }}</h1><form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<div class="actions"><button class="btn" type="submit">Enregistrer →</button><a href="{% url 'dashboard' %}">Retour au carnet</a></div></form></section>{% endblock %}
