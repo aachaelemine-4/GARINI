@@ -73,3 +73,8 @@ class Attempt(models.Model):
     status = models.CharField(max_length=16,default="UNANALYSED")
     class Meta:
         constraints = [models.UniqueConstraint(fields=["task","number"],name="unique_attempt_number")]
+
+class PageActivity(models.Model):
+    child = models.OneToOneField(User,on_delete=models.PROTECT)
+    task = models.ForeignKey(Task,on_delete=models.PROTECT)
+    hidden_at = models.DateTimeField(null=True)

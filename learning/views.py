@@ -213,3 +213,29 @@ def game(request,pk):
     if end<=now:
         return redirect("dashboard")
     return render(request,"game.html",{"expires_at":int(end.timestamp()*1000)})
+
+@gated("CHILD")
+@require_POST
+@transaction.atomic
+def activity(request,pk):
+    from .models import PageActivity, User
+    task=get_object_or_404(scope(request.user),pk=pk,status="IN_PROGRESS")
+    signal=request.POST.get("signal")
+    if signal not in ("hidden","visible"):
+        return JsonResponse({"error":"Signal inconnu"},status=400)
+    User.objects.select_for_update().get(pk=request.user.pk)
+    state,_=PageActivity.objects.get_or_create(child=request.user,defaults={"task":task})
+    prefs,_=Settings.objects.get_or_create(child=request.user)
+    now=timezone.now()
+    if signal=="hidden":
+        if state.task_id!=pk or not state.hidden_at:
+            state.task=task
+            state.hidden_at=now
+            state.save(update_fields=["task","hidden_at"])
+    elif state.task_id==pk and state.hidden_at:
+        duration=(now-state.hidden_at).total_seconds()
+        if duration>=prefs.exit_threshold_seconds and prefs.notifications_enabled and prefs.notify_exit:
+            Notice.objects.get_or_create(event_key=f"visibility:{state.child_id}:{state.hidden_at.isoformat()}",defaults={"parent":task.created_by,"child":request.user,"message":f"La page « {task.title} » a été masquée. Signal indicatif du navigateur."})
+        state.hidden_at=None
+        state.save(update_fields=["hidden_at"])
+    return JsonResponse({"ok":True})

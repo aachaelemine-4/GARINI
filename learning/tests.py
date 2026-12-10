@@ -66,3 +66,17 @@ class FamilyTests(TestCase):
         response=self.client.post(reverse("record",args=[self.task.pk]),{"audio":SimpleUploadedFile("fake.webm",b"<script>")})
         self.assertEqual(response.status_code,302)
         self.assertFalse(self.task.attempts.exists())
+
+    def test_visibility_requires_elapsed_time_and_deduplicates(self):
+        from .models import PageActivity
+        self.client.force_login(self.child)
+        change_status(self.child,self.task.pk,"start")
+        url=reverse("activity",args=[self.task.pk])
+        self.client.post(url,{"signal":"hidden"})
+        self.client.post(url,{"signal":"visible"})
+        self.assertEqual(Notice.objects.count(),0)
+        self.client.post(url,{"signal":"hidden"})
+        PageActivity.objects.update(hidden_at=timezone.now()-timedelta(minutes=2))
+        self.client.post(url,{"signal":"visible"})
+        self.client.post(url,{"signal":"visible"})
+        self.assertEqual(Notice.objects.count(),1)

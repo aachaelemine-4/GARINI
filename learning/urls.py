@@ -22,3 +22,5 @@ urlpatterns=[
     path("recompenses/<int:pk>/jouer/",v.play,name="play"),
     path("jeu/<int:pk>/",v.game,name="game"),
 ]
+
+urlpatterns.append(path("missions/<int:pk>/activite/",v.activity,name="activity"))
